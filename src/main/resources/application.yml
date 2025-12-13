@@ -1,0 +1,33 @@
+server:
+  port: 8080
+  tomcat:
+    use-relative-redirects: true
+    max-http-form-post-size: 2097152
+    # 关闭 chunked 输出
+    max-swallow-size: -1
+  ssl:
+    enabled: true
+    key-store: classpath:server.pfx
+    key-store-type: PKCS12
+    key-store-password: 114514
+    key-alias: "1"
+
+spring:
+  application:
+    name: Hachimitsu
+  mongodb:
+    host: 127.0.0.1
+    port: 27017
+    database: hachimitsu
+    # username: xiaomazhenzhu
+    # password: ${MONGO_PASSWORD}
+
+logging:
+  level:
+    com:
+      zhijiangdiana:
+        hachimitsu:
+#          mapper: debug
+          service: info
+          controller: info
+
