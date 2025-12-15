@@ -21,6 +21,11 @@ spring:
     database: hachimitsu
     # username: xiaomazhenzhu
     # password: ${MONGO_PASSWORD}
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+
 
 logging:
   level:
@@ -30,4 +35,6 @@ logging:
 #          mapper: debug
           service: info
           controller: info
-
+baidu:
+  ak: Xma4dr8CzhMrpMOEqMPDDWeA8zVDGN9o
+  url: https://api.map.baidu.com/location/ip

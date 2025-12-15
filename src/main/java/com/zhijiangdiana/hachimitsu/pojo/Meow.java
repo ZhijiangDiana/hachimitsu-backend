@@ -17,6 +17,7 @@ import java.util.Date;
 public class Meow {
     private String id;
     private String equipmentId;
+    private String address;
     private Double latitude;
     private Double longitude;
     private Double confidence;
