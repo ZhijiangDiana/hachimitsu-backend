@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>猫叫检测后台大屏 | Vue + ECharts Ver.</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Apache ECharts -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <!-- Moment.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.4/moment.min.js"></script>
+    <!-- Axios -->
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', Roboto, sans-serif; background-color: #f8fafc; }
+        /* ECharts Container Height */
+        .echart-box { width: 100%; height: 320px; }
+        /* Custom Scrollbar */
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+<div id="app" class="min-h-screen flex flex-col text-slate-700">
+
+    <!-- Header -->
+    <header class="bg-white shadow-sm border-b border-slate-200 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 bg-blue-600 rounded flex items-center justify-center text-white font-bold text-lg shadow-blue-200 shadow-lg">V</div>
+                <h1 class="text-xl font-bold text-slate-800">CatDetect <span class="text-sm font-normal text-slate-500">| Vue & ECharts 控制台</span></h1>
+            </div>
+            <div class="flex items-center gap-4 text-sm">
+                <div class="flex items-center gap-2" :class="connectionStatus.color">
+                    <span class="w-2 h-2 rounded-full" :class="connectionStatus.bg"></span>
+                    {{ connectionStatus.text }}
+                </div>
+                <button @click="showSettings = !showSettings" class="bg-slate-100 hover:bg-slate-200 px-3 py-1 rounded border border-slate-300 transition">
+                    ⚙️ 设置
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Settings Panel -->
+<!--    <transition name="fade">-->
+<!--        <div v-if="showSettings" class="bg-slate-800 text-slate-200 p-4 border-b border-slate-700">-->
+<!--            <div class="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-4 items-end">-->
+<!--                <div>-->
+<!--                    <label class="block text-xs uppercase text-slate-400 mb-1">运行模式</label>-->
+<!--                    <select v-model="config.mode" class="w-full bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-blue-500">-->
+<!--                        <option value="sim">模拟演示 (Simulation)</option>-->
+<!--                        <option value="real">真实设备 (Real Device HTTP)</option>-->
+<!--                    </select>-->
+<!--                </div>-->
+<!--                <div>-->
+<!--                    <label class="block text-xs uppercase text-slate-400 mb-1">设备 API 地址</label>-->
+<!--                    <input type="text" v-model="config.deviceUrl" :disabled="config.mode === 'sim'" class="w-full bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm text-slate-300 disabled:opacity-50">-->
+<!--                </div>-->
+<!--                <button @click="showSettings = false" class="bg-blue-600 hover:bg-blue-500 text-white text-sm py-1 px-4 rounded">关闭</button>-->
+<!--            </div>-->
+<!--            <p class="max-w-7xl mx-auto mt-2 text-xs text-slate-500">* 真实模式下，请确保设备返回 JSON: { "confidence": 0.95, "result": 1 } 且支持跨域 (CORS)</p>-->
+<!--        </div>-->
+<!--    </transition>-->
+
+    <main class="flex-grow p-4 md:p-6 max-w-7xl mx-auto w-full space-y-6">
+
+        <!-- Top Stats Cards -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Intro Card -->
+            <div class="lg:col-span-2 bg-gradient-to-br from-blue-50 to-white border border-blue-100 p-6 rounded-xl flex flex-col justify-center shadow-sm">
+                <h2 class="text-xl font-bold text-blue-900 mb-2">欢迎来到猫叫检测系统</h2>
+                <p class="text-blue-700/80 text-sm leading-relaxed">
+                    本系统基于 Vue.js 3 和 Apache ECharts 构建。实时分析音频流置信度，自动识别并记录猫叫事件。下方图表展示了检测趋势与地理分布，数据表实时同步数据库记录。
+                </p>
+            </div>
+            
+            <!-- Metric Cards -->
+            <div class="grid grid-cols-3 gap-2">
+                <div v-for="(stat, key) in stats" :key="key" class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center hover:shadow-md transition-shadow">
+                    <span class="text-xs text-slate-400 uppercase font-semibold tracking-wider">{{ stat.label }}</span>
+                    <span class="text-2xl font-bold mt-1" :class="stat.color">{{ stat.value }}</span>
+                    <span class="text-xs text-slate-400">次检测</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Dashboard Area -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- Left: Pixel Monitor -->
+            <div class="lg:col-span-3 bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col h-[420px]">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="font-semibold text-slate-700">实时监控</h3>
+                    <span class="text-xs px-2 py-0.5 rounded font-mono font-bold transition-colors" 
+                          :class="monitorStatusClass">{{ monitorText }}</span>
+                </div>
+                
+                <!-- Canvas Container -->
+                <div class="flex-grow bg-slate-900 rounded-lg border-4 border-slate-200 relative flex items-center justify-center mb-4 overflow-hidden">
+                    <canvas ref="pixelCanvasRef" width="32" height="32" class="w-full h-full object-contain" style="image-rendering: pixelated;"></canvas>
+                    <div class="absolute bottom-2 font-mono text-xs font-bold animate-pulse" :class="monitorOverlayClass">{{ monitorOverlayText }}</div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button @click="startLoop" :disabled="isListening" class="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white py-2 rounded transition font-medium text-sm">▶ 启动</button>
+                    <button @click="stopLoop" :disabled="!isListening" class="bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-slate-600 py-2 rounded transition font-medium text-sm">■ 停止</button>
+                </div>
+            </div>
+
+            <!-- Right: ECharts Section -->
+            <div class="lg:col-span-9 grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- Line Chart -->
+                <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="font-semibold text-slate-700 mb-2">趋势分析 (8小时)</h3>
+                    <div ref="lineChartRef" class="echart-box"></div>
+                </div>
+                <!-- Pie Chart -->
+                <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="font-semibold text-slate-700 mb-2">地点分布统计</h3>
+                    <div ref="pieChartRef" class="echart-box"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom: Data Table -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-96">
+            <div class="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
+                <h3 class="font-semibold text-slate-700">数据库实时日志 (Vue Reactivity)</h3>
+                <span class="text-xs text-slate-400">Total: {{ logs.length }} records</span>
+            </div>
+            <div class="overflow-auto custom-scrollbar flex-grow">
+                <table class="w-full text-left text-sm text-slate-600">
+                    <thead class="bg-slate-100 text-slate-700 font-semibold sticky top-0 z-10 shadow-sm">
+                        <tr>
+                            <th class="px-6 py-3">ID</th>
+                            <th class="px-6 py-3">设备ID</th>
+                            <th class="px-6 py-3">经纬度 (Lat/Lng)</th>
+                            <th class="px-6 py-3">置信度 (Confidence)</th>
+                            <th class="px-6 py-3">时间 (CreateTime)</th>
+                            <th class="px-6 py-3">状态</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 bg-white">
+                        <tr v-for="log in logs" :key="log.id" class="hover:bg-slate-50 transition-colors">
+                            <td class="px-6 py-3 font-mono text-xs text-slate-400">{{ log.id }}</td>
+                            <td class="px-6 py-3 font-medium">{{ log.equipmentId }}</td>
+                            <td class="px-6 py-3 font-mono text-xs">{{ log.lat }}, {{ log.lng }}</td>
+                            <td class="px-6 py-3">
+                                <div class="flex items-center gap-2">
+                                    <div class="w-16 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                        <div class="h-full transition-all duration-500" :style="{ width: log.confidence * 100 + '%' }" :class="log.confidence > 0.8 ? 'bg-green-500' : 'bg-slate-400'"></div>
+                                    </div>
+                                    <span class="font-mono text-xs">{{ log.confidence }}</span>
+                                </div>
+                            </td>
+                            <td class="px-6 py-3 text-xs text-slate-500">{{ log.time }}</td>
+                            <td class="px-6 py-3">
+                                <span class="px-2 py-0.5 rounded text-xs font-medium" :class="log.isCat ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'">
+                                    {{ log.isCat ? 'Meow 🐱' : 'Noise' }}
+                                </span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+</div>
+
+<script>
+    const { createApp, ref, reactive, onMounted, computed, watch } = Vue;
+
+    createApp({
+        setup() {
+            // --- STATE ---
+            const showSettings = ref(false);
+            const isListening = ref(false);
+            const intervalId = ref(null);
+            
+            // Config
+            const config = reactive({
+                mode: 'sim', // 'sim' or 'real'
+                deviceUrl: 'http://192.168.1.100/api/status' // Modify this for real device
+            });
+
+            // UI Data
+            const stats = reactive({
+                h24: { label: '24小时', value: 123, color: 'text-slate-800' },
+                h48: { label: '48小时', value: 256, color: 'text-slate-800' },
+                week: { label: '本周', value: 892, color: 'text-blue-600' }
+            });
+
+            const logs = ref([]);
+            
+            // Connection Status UI
+            const connectionStatus = reactive({ text: '离线', color: 'text-slate-500', bg: 'bg-slate-300' });
+
+            // Monitor State
+            const currentConfidence = ref(0);
+            const currentIsCat = ref(false);
+
+            // Refs for DOM elements
+            const lineChartRef = ref(null);
+            const pieChartRef = ref(null);
+            const pixelCanvasRef = ref(null);
+            
+            // Chart Instances
+            let chartLineInstance = null;
+            let chartPieInstance = null;
+
+            // --- CANVAS DRAWING (Pixel Art) ---
+            const drawPixelArt = (isCat) => {
+                const canvas = pixelCanvasRef.value;
+                if (!canvas) return;
+                const ctx = canvas.getContext('2d');
+                const w = canvas.width;
+                const h = canvas.height;
+
+                // Clear
+                ctx.fillStyle = '#0f172a'; // slate-900
+                ctx.fillRect(0, 0, w, h);
+
+                if (isCat) {
+                    // Draw Cat
+                    ctx.fillStyle = '#fbbf24'; // amber-400
+                    ctx.fillRect(6, 6, 4, 6); ctx.fillRect(22, 6, 4, 6); // Ears
+                    ctx.fillRect(6, 10, 20, 14); // Head
+                    ctx.fillStyle = '#ffffff'; 
+                    ctx.fillRect(10, 14, 4, 4); ctx.fillRect(18, 14, 4, 4); // Eyes
+                    ctx.fillStyle = '#000000'; 
+                    ctx.fillRect(12, 15, 2, 2); ctx.fillRect(20, 15, 2, 2); // Pupils
+                    ctx.fillStyle = '#f472b6'; ctx.fillRect(15, 20, 2, 2); // Nose
+                } else if (isListening.value) {
+                    // Draw X
+                    ctx.fillStyle = '#ef4444'; // red-500
+                    for(let i=6; i<w-6; i++) {
+                        ctx.fillRect(i, i, 3, 3);
+                        ctx.fillRect(w-i-4, i, 3, 3);
+                    }
+                } else {
+                    // Standby (Blank or Dot)
+                    ctx.fillStyle = '#334155';
+                    ctx.fillRect(14, 14, 4, 4);
+                }
+            };
+
+            // --- ECHARTS INIT ---
+            const initCharts = async () => {
+                // 1. 折线图
+                chartLineInstance = echarts.init(lineChartRef.value);
+                // 请求后端接口，获取数据
+                let timeLabels = [];
+                let counts = [];
+                try {
+                    const res = await axios.get('/api/charts/line');
+                    if (res.data && res.data.code === 200) {
+                        timeLabels = res.data.data.timeLabels;
+                        counts = res.data.data.counts;
+                    }
+                } catch (e) {
+                    // 错误处理
+                    timeLabels = [];
+                    counts = [];
+                }
+                const lineOption = {
+                    tooltip: { trigger: 'axis' },
+                    grid: { top: '10%', left: '3%', right: '4%', bottom: '3%', containLabel: true },
+                    xAxis: {
+                        type: 'category',
+                        boundaryGap: false,
+                        data: timeLabels
+                    },
+                    yAxis: { type: 'value', splitLine: { lineStyle: { type: 'dashed' } } },
+                    series: [{
+                        name: '检测次数',
+                        type: 'line',
+                        smooth: true,
+                        data: counts,
+                        areaStyle: {
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: 'rgba(59, 130, 246, 0.5)' },
+                                { offset: 1, color: 'rgba(59, 130, 246, 0.0)' }
+                            ])
+                        },
+                        itemStyle: { color: '#3b82f6' }
+                    }]
+                };
+                chartLineInstance.setOption(lineOption);
+
+                // 2. Pie Chart
+                chartPieInstance = echarts.init(pieChartRef.value);
+                const pieOption = {
+                    tooltip: { trigger: 'item' },
+                    legend: { top: '5%', left: 'center' },
+                    series: [{
+                        name: '地点分布',
+                        type: 'pie',
+                        radius: ['40%', '70%'],
+                        avoidLabelOverlap: false,
+                        itemStyle: { borderRadius: 10, borderColor: '#fff', borderWidth: 2 },
+                        label: { show: false, position: 'center' },
+                        emphasis: {
+                            label: { show: true, fontSize: 20, fontWeight: 'bold' }
+                        },
+                        data: [
+                            { value: 1048, name: '杨浦区', itemStyle: { color: '#60a5fa' } },
+                            { value: 735, name: '徐汇区', itemStyle: { color: '#2dd4bf' } },
+                            { value: 580, name: '浦东新区', itemStyle: { color: '#94a3b8' } }
+                        ]
+                    }]
+                };
+                chartPieInstance.setOption(pieOption);
+
+                // Responsive Resize
+                window.addEventListener('resize', () => {
+                    chartLineInstance.resize();
+                    chartPieInstance.resize();
+                });
+            };
+
+            // --- DATA LOGIC ---
+            
+            // Generate Mock Table Row
+            const addMockLog = (isCat, conf) => {
+                const newLog = {
+                    id: '693e' + Math.floor(Math.random()*10000).toString(16),
+                    equipmentId: ['QKXNIR', 'ESP32-A', 'JETSON-B'][Math.floor(Math.random()*3)],
+                    lat: (31.22 + Math.random()*0.01).toFixed(4),
+                    lng: (121.45 + Math.random()*0.01).toFixed(4),
+                    confidence: conf.toFixed(4),
+                    time: moment().format('HH:mm:ss'),
+                    isCat: isCat
+                };
+                logs.value.unshift(newLog);
+                if (logs.value.length > 50) logs.value.pop();
+            };
+
+            // Fetch Real Data
+            const fetchFromDevice = async () => {
+                try {
+                    const controller = new AbortController();
+                    setTimeout(() => controller.abort(), 800);
+                    const res = await fetch(config.deviceUrl, { 
+                        signal: controller.signal,
+                        method: 'GET',
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    if(!res.ok) throw new Error("Status " + res.status);
+                    const data = await res.json();
+                    
+                    connectionStatus.text = "在线"; 
+                    connectionStatus.color = "text-green-600";
+                    connectionStatus.bg = "bg-green-500";
+                    return data; 
+                } catch (e) {
+                    connectionStatus.text = "连接中断"; 
+                    connectionStatus.color = "text-red-500";
+                    connectionStatus.bg = "bg-red-500";
+                    return null;
+                }
+            };
+
+            // --- MAIN LOOP ---
+            const loop = async () => {
+                let conf = 0;
+                let isCat = false;
+
+                if (config.mode === 'real') {
+                    // REAL MODE
+                    const data = await fetchFromDevice();
+                    if (data) {
+                        // Assuming device returns { confidence: 0.9, result: 1 }
+                        conf = data.confidence;
+                        isCat = (data.result === 1) || (conf > 0.8);
+                    }
+                } else {
+                    // SIM MODE
+                    connectionStatus.text = "模拟中"; 
+                    connectionStatus.color = "text-blue-500";
+                    connectionStatus.bg = "bg-blue-500";
+                    conf = Math.random();
+                    if (Math.random() > 0.7) conf = 0.85 + Math.random()*0.15; // Cat spike
+                    else conf = conf * 0.5; // Noise
+                    isCat = conf > 0.8;
+                }
+
+                // Update State
+                currentConfidence.value = conf;
+                currentIsCat.value = isCat;
+                drawPixelArt(isCat);
+
+                // If Cat Detected
+                if (isCat) {
+                    addMockLog(true, conf);
+                    stats.h24.value++;
+                    
+                    // Update Line Chart dynamically
+                    const opt = chartLineInstance.getOption();
+                    const data = opt.series[0].data;
+                    data.shift();
+                    data.push(Math.floor(Math.random() * 10) + 15); // Mock trend bump
+                    chartLineInstance.setOption({ series: [{ data }] });
+                } else if (Math.random() > 0.8) {
+                    // Random noise log
+                    addMockLog(false, conf);
+                }
+            };
+
+            const startLoop = () => {
+                if (isListening.value) return;
+                isListening.value = true;
+                intervalId.value = setInterval(loop, 1000);
+            };
+
+            const stopLoop = () => {
+                isListening.value = false;
+                clearInterval(intervalId.value);
+                currentIsCat.value = false;
+                drawPixelArt(false);
+                connectionStatus.text = "离线";
+                connectionStatus.color = "text-slate-500";
+                connectionStatus.bg = "bg-slate-300";
+            };
+
+            // --- COMPUTED UI ---
+            const monitorText = computed(() => {
+                if (!isListening.value) return 'STANDBY';
+                return currentIsCat.value ? 'CAT DETECTED' : 'LISTENING...';
+            });
+
+            const monitorStatusClass = computed(() => {
+                if (!isListening.value) return 'bg-slate-100 text-slate-500';
+                return currentIsCat.value ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700';
+            });
+
+            const monitorOverlayText = computed(() => {
+                if (!isListening.value) return 'Waiting...';
+                return currentIsCat.value ? 'CAT DETECTED!' : 'NOISE';
+            });
+            
+            const monitorOverlayClass = computed(() => {
+                if (!isListening.value) return 'text-slate-500';
+                return currentIsCat.value ? 'text-amber-400' : 'text-red-500';
+            });
+
+            // --- LIFECYCLE ---
+            onMounted(() => {
+                drawPixelArt(false);
+                initCharts();
+                // Init some table data
+                for(let i=0; i<5; i++) addMockLog(Math.random()>0.5, Math.random());
+            });
+
+            return {
+                showSettings, config, stats, logs,
+                isListening, startLoop, stopLoop,
+                connectionStatus,
+                lineChartRef, pieChartRef, pixelCanvasRef,
+                monitorText, monitorStatusClass, monitorOverlayText, monitorOverlayClass
+            };
+        }
+    }).mount('#app');
+</script>
+
+</body>
+</html>
