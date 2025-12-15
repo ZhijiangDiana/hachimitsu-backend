@@ -194,9 +194,9 @@
 
             // UI Data
             const stats = reactive({
-                h24: { label: '24小时', value: 123, color: 'text-slate-800' },
-                h48: { label: '48小时', value: 256, color: 'text-slate-800' },
-                week: { label: '本周', value: 892, color: 'text-blue-600' }
+                h24: { label: '24小时', value: 0, color: 'text-slate-800' },
+                h48: { label: '48小时', value: 0, color: 'text-slate-800' },
+                week: { label: '本周', value: 0, color: 'text-blue-600' }
             });
 
             const logs = ref([]);
@@ -296,9 +296,38 @@
                 };
                 chartLineInstance.setOption(lineOption);
 
-                // 2. Pie Chart
+                // 2. 饼图初始化部分（写在 async 的 initCharts 函数里，替换原有 pieOption 赋值和 setOption 逻辑）：
                 chartPieInstance = echarts.init(pieChartRef.value);
-                const pieOption = {
+                // 颜色池
+                const pieColors = [
+                    "#60a5fa", // 蓝色
+                    "#2dd4bf", // 青色
+                    "#94a3b8", // 灰色
+                    "#fbbf24"  // 橙色
+                ];
+                // 取后端数据
+                let pieData = [];
+                try {
+                    const res = await axios.get('/api/charts/pie');
+                    if (res.data && res.data.code === 200) {
+                        // 按顺序自动分配色
+                        pieData = res.data.data.map((item, idx) => ({
+                            value: item.value,
+                            name: item.name,
+                            itemStyle: { color: pieColors[idx % pieColors.length] }
+                        }));
+                    } else {
+                        pieData = [
+                            { value: 0, name: '无数据', itemStyle: { color: '#e5e7eb' } }
+                        ];
+                    }
+                } catch (e) {
+                    pieData = [
+                        { value: 0, name: '无数据', itemStyle: { color: '#e5e7eb' } }
+                    ];
+                }
+                // 设置option
+                let pieOption = {
                     tooltip: { trigger: 'item' },
                     legend: { top: '5%', left: 'center' },
                     series: [{
@@ -311,20 +340,13 @@
                         emphasis: {
                             label: { show: true, fontSize: 20, fontWeight: 'bold' }
                         },
-                        data: [
-                            { value: 1048, name: '杨浦区', itemStyle: { color: '#60a5fa' } },
-                            { value: 735, name: '徐汇区', itemStyle: { color: '#2dd4bf' } },
-                            { value: 580, name: '浦东新区', itemStyle: { color: '#94a3b8' } }
-                        ]
+                        data: pieData
                     }]
                 };
                 chartPieInstance.setOption(pieOption);
 
-                // Responsive Resize
-                window.addEventListener('resize', () => {
-                    chartLineInstance.resize();
-                    chartPieInstance.resize();
-                });
+                // 3. 初始化右上角三个数字
+                await refresh2448week();
             };
 
             // --- DATA LOGIC ---
@@ -344,7 +366,7 @@
                 if (logs.value.length > 50) logs.value.pop();
             };
 
-            // Fetch Real Data
+            // TODO Fetch Real Data
             const fetchFromDevice = async () => {
                 try {
                     const controller = new AbortController();
@@ -369,28 +391,29 @@
                 }
             };
 
+            const refresh2448week = async () => {
+                // ... 右上角三个数字 ...
+                try {
+                    const res = await axios.get('/api/number/2448week');
+                    if (res.data && res.data.code === 200) {
+                        stats.h24.value = res.data.data.hours24;
+                        stats.h48.value = res.data.data.hours48;
+                        stats.week.value = res.data.data.thisWeek;
+                    }
+                } catch (e) {}
+            };
+
             // --- MAIN LOOP ---
             const loop = async () => {
                 let conf = 0;
                 let isCat = false;
 
-                if (config.mode === 'real') {
-                    // REAL MODE
-                    const data = await fetchFromDevice();
-                    if (data) {
-                        // Assuming device returns { confidence: 0.9, result: 1 }
-                        conf = data.confidence;
-                        isCat = (data.result === 1) || (conf > 0.8);
-                    }
-                } else {
-                    // SIM MODE
-                    connectionStatus.text = "模拟中"; 
-                    connectionStatus.color = "text-blue-500";
-                    connectionStatus.bg = "bg-blue-500";
-                    conf = Math.random();
-                    if (Math.random() > 0.7) conf = 0.85 + Math.random()*0.15; // Cat spike
-                    else conf = conf * 0.5; // Noise
-                    isCat = conf > 0.8;
+                // REAL MODE
+                const data = await fetchFromDevice();
+                if (data) {
+                    // Assuming device returns { confidence: 0.9, result: 1 }
+                    conf = data.confidence;
+                    isCat = (data.result === 1) || (conf > 0.8);
                 }
 
                 // Update State

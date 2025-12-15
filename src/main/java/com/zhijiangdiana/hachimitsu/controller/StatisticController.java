@@ -1,10 +1,12 @@
 package com.zhijiangdiana.hachimitsu.controller;
 
-import com.zhijiangdiana.hachimitsu.pojo.LineChartVO;
-import com.zhijiangdiana.hachimitsu.pojo.Meow;
-import com.zhijiangdiana.hachimitsu.pojo.ResponseResult;
+import com.zhijiangdiana.hachimitsu.pojo.*;
+import org.bson.Document;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.aggregation.Aggregation;
+import org.springframework.data.mongodb.core.aggregation.AggregationResults;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,10 +15,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.text.SimpleDateFormat;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -78,4 +82,72 @@ public class StatisticController {
         return ResponseResult.okResult(lineChartVO);
     }
 
+    private final Integer MAX_PIE_ITEM_COUNT = 8;
+    private final Integer DEFAULT_PIE_ITEM_COUNT = 4;
+
+    @GetMapping("/charts/pie")
+    public ResponseResult getPieChart(Integer maxItemCount, Integer windowLength) {
+        // 参数校验
+        if (maxItemCount == null || maxItemCount > MAX_PIE_ITEM_COUNT) {
+            maxItemCount = DEFAULT_PIE_ITEM_COUNT;
+        }
+        // 参数校验
+        if (windowLength == null || windowLength > MAX_WINDOW_LENGTH) {
+            windowLength = DEFAULT_WINDOW_LENGTH;
+        }
+
+        Instant end = Instant.now();
+        Instant start = end.minus(windowLength, ChronoUnit.HOURS);
+
+        Aggregation aggregation = Aggregation.newAggregation(
+                Aggregation.match(
+                        Criteria.where("createTime").gte(start).lt(end)
+                ),
+                Aggregation.group("address").count().as("value"),
+                Aggregation.sort(Sort.Direction.DESC, "value")
+        );
+
+        AggregationResults<Document> results =
+                mongoTemplate.aggregate(aggregation, Meow.class, Document.class);
+
+        List<Document> docs = results.getMappedResults();
+
+        // 结果处理（合并“其他”）
+        List<PieChartCountVO> voList = new ArrayList<>();
+        long otherSum = 0;
+
+        for (int i = 0; i < docs.size(); i++) {
+            Document doc = docs.get(i);
+            String address = doc.getString("_id");
+            long count = doc.getInteger("value");
+
+            if (i < maxItemCount - 1) {
+                voList.add(new PieChartCountVO(address, count));
+            } else {
+                otherSum += count;
+            }
+        }
+
+        if (otherSum > 0) {
+            voList.add(new PieChartCountVO("其他", otherSum));
+        }
+
+
+        return ResponseResult.okResult(voList);
+    }
+
+    @GetMapping("/number/2448week")
+    public ResponseResult getNumber2448week() {
+        Instant now = Instant.now();
+        Instant start24 = Instant.now().minus(24, ChronoUnit.HOURS);
+        Instant start48 = Instant.now().minus(48, ChronoUnit.HOURS);
+        Instant startWeek = Instant.now().minus(7, ChronoUnit.DAYS);
+
+        NumberVO numberVO = new NumberVO();
+        numberVO.setHours24((int) mongoTemplate.count(Query.query(Criteria.where("createTime").lt(now).gte(start24)), Meow.class));
+        numberVO.setHours48((int) mongoTemplate.count(Query.query(Criteria.where("createTime").lt(now).gte(start48)), Meow.class));
+        numberVO.setThisWeek((int) mongoTemplate.count(Query.query(Criteria.where("createTime").lt(now).gte(startWeek)), Meow.class));
+
+        return ResponseResult.okResult(numberVO);
+    }
 }
