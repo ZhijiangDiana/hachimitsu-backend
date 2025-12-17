@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -34,16 +35,19 @@ public class MeowServiceImpl implements MeowService {
     @Autowired
     private CacheService cacheService;
 
+    @Autowired
+    private SimpMessagingTemplate messagingTemplate;
+
     private final long IP_CACHE_EXPIRE = 3600;
 
     @Async
     @Override
     public void saveMeowLog(AddMeowDto dto, String ip) {
         // 仅测试使用
-//        if (ip.startsWith("127") || ip.startsWith("192")) {
-//            ip = "121.40.25.50";
-//        }
-//        log.info("input ip: {}", ip);
+        if (ip.startsWith("127") || ip.startsWith("192")) {
+            ip = "121.40.25.50";
+        }
+        log.info("input ip: {}", ip);
 
         Meow meow = new Meow();
         BeanUtils.copyProperties(dto, meow);
@@ -71,5 +75,8 @@ public class MeowServiceImpl implements MeowService {
         }
 
         mongoTemplate.save(meow);
+
+        // 向前端发送检测到猫叫
+        messagingTemplate.convertAndSend("/topic/logs", meow);
     }
 }

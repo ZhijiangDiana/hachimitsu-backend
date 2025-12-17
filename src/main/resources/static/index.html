@@ -349,9 +349,12 @@
 
                 // 3. 初始化右上角三个数字
                 await refresh2448week();
+                // 每1秒刷新一次日志
+                setInterval(refresh2448week, 1000);
 
                 // 4. 初始化log
                 await fetchLogs();
+                setInterval(fetchLogs, 1000);
             };
 
             // --- DATA LOGIC ---
