@@ -1,5 +1,6 @@
 package com.zhijiangdiana.hachimitsu.controller;
 
+import com.mongodb.client.MongoClient;
 import com.zhijiangdiana.hachimitsu.pojo.*;
 import org.bson.Document;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,11 +41,15 @@ public class StatisticController {
 
     DateTimeFormatter formatter = DateTimeFormatter.ofPattern("HH:mm");
 
+    DateTimeFormatter yyyyMMdd_HHmmss = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     private final Integer DEFAULT_WINDOW_LENGTH = 8;
 
     private final Integer MAX_WINDOW_LENGTH = 24;
 
     private final ZoneId zoneId = ZoneId.of("Asia/Shanghai");
+    @Autowired
+    private MongoClient mongo;
 
     @GetMapping("/charts/line")
     public ResponseResult getLineChart(Integer windowLength) {
@@ -149,5 +154,42 @@ public class StatisticController {
         numberVO.setThisWeek((int) mongoTemplate.count(Query.query(Criteria.where("createTime").lt(now).gte(startWeek)), Meow.class));
 
         return ResponseResult.okResult(numberVO);
+    }
+
+    private final Integer DEFAULT_CNT_LOGS = 10;
+    private final Integer MAX_CNT_LOGS = 50;
+    private final Double CAT_THRESHOLD = 0.8;
+
+    @GetMapping("/logs")
+    public ResponseResult getLogs(Integer cntLogs) {
+        if (cntLogs == null || cntLogs < 0) {
+            cntLogs = DEFAULT_CNT_LOGS;
+        }
+        if (cntLogs > MAX_CNT_LOGS) {
+            cntLogs = MAX_CNT_LOGS;
+        }
+
+        List<Meow> logs = mongoTemplate.find(new Query()
+                .with(Sort.by(Sort.Direction.DESC, "createTime"))
+                .limit(cntLogs), Meow.class);
+
+        List<MeowLogsVO> res = new ArrayList<>();
+        for (Meow log : logs) {
+            MeowLogsVO vo = MeowLogsVO.builder()
+                    .id(log.getId())
+                    .equipmentId(log.getEquipmentId())
+                    .lat(log.getLatitude())
+                    .lng(log.getLongitude())
+                    .confidence(log.getConfidence())
+                    .time(log.getCreateTime()
+                            .toInstant()
+                            .atZone(zoneId)
+                            .format(yyyyMMdd_HHmmss))
+                    .isCat(log.getConfidence() >= CAT_THRESHOLD)
+                    .build();
+            res.add(vo);
+        }
+
+        return ResponseResult.okResult(res);
     }
 }

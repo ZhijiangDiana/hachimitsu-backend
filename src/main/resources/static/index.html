@@ -41,9 +41,9 @@
                     <span class="w-2 h-2 rounded-full" :class="connectionStatus.bg"></span>
                     {{ connectionStatus.text }}
                 </div>
-                <button @click="showSettings = !showSettings" class="bg-slate-100 hover:bg-slate-200 px-3 py-1 rounded border border-slate-300 transition">
+                <!-- <button @click="showSettings = !showSettings" class="bg-slate-100 hover:bg-slate-200 px-3 py-1 rounded border border-slate-300 transition">
                     ⚙️ 设置
-                </button>
+                </button> -->
             </div>
         </div>
     </header>
@@ -163,7 +163,7 @@
                             <td class="px-6 py-3 text-xs text-slate-500">{{ log.time }}</td>
                             <td class="px-6 py-3">
                                 <span class="px-2 py-0.5 rounded text-xs font-medium" :class="log.isCat ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'">
-                                    {{ log.isCat ? 'Meow 🐱' : 'Noise' }}
+                                    {{ log.isCat ? 'Meow 🐱' : 'Suspected' }}
                                 </span>
                             </td>
                         </tr>
@@ -347,23 +347,32 @@
 
                 // 3. 初始化右上角三个数字
                 await refresh2448week();
+
+                // 4. 初始化log
+                await fetchLogs();
             };
 
             // --- DATA LOGIC ---
             
-            // Generate Mock Table Row
-            const addMockLog = (isCat, conf) => {
-                const newLog = {
-                    id: '693e' + Math.floor(Math.random()*10000).toString(16),
-                    equipmentId: ['QKXNIR', 'ESP32-A', 'JETSON-B'][Math.floor(Math.random()*3)],
-                    lat: (31.22 + Math.random()*0.01).toFixed(4),
-                    lng: (121.45 + Math.random()*0.01).toFixed(4),
-                    confidence: conf.toFixed(4),
-                    time: moment().format('HH:mm:ss'),
-                    isCat: isCat
-                };
-                logs.value.unshift(newLog);
-                if (logs.value.length > 50) logs.value.pop();
+            // 取日志
+            let cntLogs = 10
+            const fetchLogs = async () => {
+                try {
+                    const res = await axios.get('/api/logs', { params: { cntLogs: cntLogs } });
+                    if (res.data && res.data.code === 200 && Array.isArray(res.data.data)) {
+                        logs.value = res.data.data.map(item => ({
+                            id: item.id,
+                            equipmentId: item.equipmentId,
+                            lat: Number(item.lat).toFixed(3),
+                            lng: Number(item.lng).toFixed(3),
+                            confidence: Number(item.confidence).toFixed(4),
+                            time: item.time,
+                            isCat: item.isCat
+                        }));
+                    }
+                } catch (e) {
+                    logs.value = [];
+                }
             };
 
             // TODO Fetch Real Data
@@ -423,7 +432,6 @@
 
                 // If Cat Detected
                 if (isCat) {
-                    addMockLog(true, conf);
                     stats.h24.value++;
                     
                     // Update Line Chart dynamically
@@ -433,8 +441,6 @@
                     data.push(Math.floor(Math.random() * 10) + 15); // Mock trend bump
                     chartLineInstance.setOption({ series: [{ data }] });
                 } else if (Math.random() > 0.8) {
-                    // Random noise log
-                    addMockLog(false, conf);
                 }
             };
 
@@ -479,8 +485,6 @@
             onMounted(() => {
                 drawPixelArt(false);
                 initCharts();
-                // Init some table data
-                for(let i=0; i<5; i++) addMockLog(Math.random()>0.5, Math.random());
             });
 
             return {
