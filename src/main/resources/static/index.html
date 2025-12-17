@@ -14,6 +14,10 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.4/moment.min.js"></script>
     <!-- Axios -->
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <!-- SockJS 用于 WebSocket 兼容性 -->
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client/dist/sockjs.min.js"></script>
+    <!-- STOMP 协议支持 -->
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.0.0/bundles/stomp.umd.min.js"></script>
     
     <style>
         body { font-family: 'Segoe UI', Roboto, sans-serif; background-color: #f8fafc; }
@@ -181,8 +185,6 @@
 
     createApp({
         setup() {
-            // --- STATE ---
-            const showSettings = ref(false);
             const isListening = ref(false);
             const intervalId = ref(null);
             
@@ -217,7 +219,7 @@
             let chartLineInstance = null;
             let chartPieInstance = null;
 
-            // --- CANVAS DRAWING (Pixel Art) ---
+            // 画出是否是猫
             const drawPixelArt = (isCat) => {
                 const canvas = pixelCanvasRef.value;
                 if (!canvas) return;
@@ -375,31 +377,7 @@
                 }
             };
 
-            // TODO Fetch Real Data
-            const fetchFromDevice = async () => {
-                try {
-                    const controller = new AbortController();
-                    setTimeout(() => controller.abort(), 800);
-                    const res = await fetch(config.deviceUrl, { 
-                        signal: controller.signal,
-                        method: 'GET',
-                        headers: { 'Accept': 'application/json' }
-                    });
-                    if(!res.ok) throw new Error("Status " + res.status);
-                    const data = await res.json();
-                    
-                    connectionStatus.text = "在线"; 
-                    connectionStatus.color = "text-green-600";
-                    connectionStatus.bg = "bg-green-500";
-                    return data; 
-                } catch (e) {
-                    connectionStatus.text = "连接中断"; 
-                    connectionStatus.color = "text-red-500";
-                    connectionStatus.bg = "bg-red-500";
-                    return null;
-                }
-            };
-
+            // 右上角三个数字
             const refresh2448week = async () => {
                 // ... 右上角三个数字 ...
                 try {
@@ -414,34 +392,7 @@
 
             // --- MAIN LOOP ---
             const loop = async () => {
-                let conf = 0;
-                let isCat = false;
-
-                // REAL MODE
-                const data = await fetchFromDevice();
-                if (data) {
-                    // Assuming device returns { confidence: 0.9, result: 1 }
-                    conf = data.confidence;
-                    isCat = (data.result === 1) || (conf > 0.8);
-                }
-
-                // Update State
-                currentConfidence.value = conf;
-                currentIsCat.value = isCat;
-                drawPixelArt(isCat);
-
-                // If Cat Detected
-                if (isCat) {
-                    stats.h24.value++;
-                    
-                    // Update Line Chart dynamically
-                    const opt = chartLineInstance.getOption();
-                    const data = opt.series[0].data;
-                    data.shift();
-                    data.push(Math.floor(Math.random() * 10) + 15); // Mock trend bump
-                    chartLineInstance.setOption({ series: [{ data }] });
-                } else if (Math.random() > 0.8) {
-                }
+                drawPixelArt(isCat.value);
             };
 
             const startLoop = () => {
@@ -455,9 +406,40 @@
                 clearInterval(intervalId.value);
                 currentIsCat.value = false;
                 drawPixelArt(false);
-                connectionStatus.text = "离线";
-                connectionStatus.color = "text-slate-500";
-                connectionStatus.bg = "bg-slate-300";
+            };
+
+            // setup 最前面
+            const isCat = ref(false);  // 响应式，全局变量
+            let catTimer = null;       // 全局计时器
+
+            // WebSocket部分
+            const initWebSocket = () => {
+                const socket = new SockJS('/ws');
+                const stompClient = StompJs.Stomp.over(socket);
+                stompClient.debug = () => {};
+                stompClient.heartbeatIncoming = 10000;
+                stompClient.heartbeatOutgoing = 10000;
+                stompClient.connect({}, function(frame) {
+                    console.log('WebSocket连接成功: ' + frame);
+                    stompClient.subscribe('/topic/logs', function(msg) {
+                        console.log('收到后端推送：', msg.body);
+
+                        // ---- 这里是核心逻辑 ----
+                        isCat.value = true;          // 立即变true
+                        if (catTimer) clearTimeout(catTimer);   // 清除上次计时
+                        catTimer = setTimeout(() => {
+                            isCat.value = false;     // 1秒后自动变false
+                        }, 1000);                    // 如果1秒内有新推送会刷新周期
+                    });
+                    connectionStatus.text = "在线"; 
+                    connectionStatus.color = "text-green-600";
+                    connectionStatus.bg = "bg-green-500";
+                }, function(e){
+                    console.error('WebSocket断开: ', e);
+                    connectionStatus.text = "离线";
+                    connectionStatus.color = "text-slate-500";
+                    connectionStatus.bg = "bg-slate-300";
+                });
             };
 
             // --- COMPUTED UI ---
@@ -485,14 +467,16 @@
             onMounted(() => {
                 drawPixelArt(false);
                 initCharts();
+                initWebSocket();
             });
 
             return {
-                showSettings, config, stats, logs,
+                stats, logs,
                 isListening, startLoop, stopLoop,
                 connectionStatus,
                 lineChartRef, pieChartRef, pixelCanvasRef,
-                monitorText, monitorStatusClass, monitorOverlayText, monitorOverlayClass
+                monitorText, monitorStatusClass, monitorOverlayText, monitorOverlayClass,
+                isCat
             };
         }
     }).mount('#app');
